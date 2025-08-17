@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jigsaw Puzzle - Local</title>
+  <style>
+    :root {
+      --size: 600px; /* розмір дошки */
+      --gap: 2px;    /* проміжок між шматочками */
+      --grid: 6;     /* фіксована сітка 6x6 - однакова для всіх */
+      --bg: #0b0b10;
+      --card: #111318;
+      --muted: #9aa0a6;
+      --accent: #4f8cff;
+      --good: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, 'Noto Sans', Arial;
+      background: radial-gradient(1200px 800px at 20% 10%, #0e1420, #07080c) fixed;
+      color: #e5e7eb;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+    @media (max-width: 980px) { .wrap { grid-template-columns: 1fr; } :root { --size: min(92vw, 600px); } }
+
+    .card { background: linear-gradient(180deg, #151822, #0f111a); border: 1px solid #222531; border-radius: 16px; padding: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    .title { font-size: 28px; margin: 0 0 8px; }
+    .muted { color: var(--muted); font-size: 14px; }
+
+    .hud { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    .timer { font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 700; letter-spacing: .3px; }
+    .badge { padding: 6px 10px; border-radius: 999px; font-size: 12px; background: #182026; border: 1px solid #273041; color: #cbd5e1; }
+
+    .btns { display: flex; gap: 10px; margin-top: 10px; }
+    button { appearance: none; border: 1px solid #2a3350; background: #12182a; color: #e5e7eb; border-radius: 12px; padding: 10px 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 16px rgba(0,0,0,.25); }
+    button:hover { border-color: #3a4e7a; }
+    .primary { background: #13315c; border-color: #315a95; }
+    .primary:hover { background: #153b70; }
+    .success { background: #0f2a1b; border-color: #1d5f3d; color: #c4f1d1; }
+
+    /* Дошка */
+    .board { width: var(--size); height: var(--size); display: grid; grid-template-columns: repeat(var(--grid), 1fr); grid-template-rows: repeat(var(--grid), 1fr); gap: var(--gap); user-select: none; background: #0b0e14; border: 1px solid #23273a; border-radius: 18px; overflow: hidden; }
+    .cell { position: relative; border-radius: 8px; overflow: hidden; background-size: var(--size) var(--size); background-image: url('./pazzle.png'); outline: none; border: 1px solid #1e2233; }
+    .cell:hover { border-color: #2b3554; }
+    .cell.selected { box-shadow: 0 0 0 2px var(--accent) inset; }
+    .cell.correct::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px rgba(34,197,94,.65); }
+
+    .row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .help { color: var(--muted); font-size: 13px; }
+    .ok { color: #86efac; }
+
+    .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <h1 class="title">Jigsaw Puzzle (Local)</h1>
+      <p class="muted">Картинка фіксована: <code>pazzle.png</code> у цій самій папці. Щоб змінити картинку раз на тиждень - просто заміни файл з тією ж назвою.</p>
+      <div class="hud">
+        <div class="timer" id="timer">00:00.00</div>
+        <span class="badge" id="state">Готовність</span>
+        <span class="badge" id="gridLabel">Сітка: 6x6</span>
+      </div>
+      <div class="btns">
+        <button class="primary" id="shuffleBtn">Перемішати</button>
+        <button id="hintBtn">Підсвітити правильні</button>
+        <button id="resetBtn">Скинути</button>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <div class="card" style="padding:12px;">
+          <div class="help"><b>Як грати</b></div>
+          <ul class="help" style="margin:8px 0 0 16px;">
+            <li>Клікни по двох клітинках, щоб поміняти їх місцями.</li>
+            <li>Таймер стартує з першого ходу.</li>
+            <li>Коли все збереш - таймер зупиниться.</li>
+          </ul>
+        </div>
+        <div class="card" style="padding:12px;">
+          <div class="help"><b>Порада</b></div>
+          <p class="help" style="margin:8px 0 0 0;">Тримай вихідні краї на місцях: у кутів немає сусідів з двох боків.</p>
+        </div>
+      </div>
+      <div class="footer">Локальний режим - без лідерборду. Для оновлення зображення просто заміни <code>pazzle.png</code>.</div>
+    </section>
+
+    <section class="card" style="display:flex; align-items:center; justify-content:center;">
+      <div id="board" class="board" aria-label="Ігрова дошка пазла"></div>
+    </section>
+  </div>
+
+  <script>
+    // Константи
+    const GRID = 6;              // фіксована кількість пазлів (6x6)
+    const CELLS = GRID * GRID;   // 36
+    const board = document.getElementById('board');
+    const timerEl = document.getElementById('timer');
+    const stateEl = document.getElementById('state');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const hintBtn = document.getElementById('hintBtn');
+
+    // Стан
+    let order = [];            // масив індексів шматочків у поточному порядку
+    let selected = null;       // індекс клітинки, яка обрана для свопу
+    let startedAt = null;      // час старту таймера
+    let elapsed = 0;           // мс
+    let timerId = null;        // setInterval id
+    let hintMode = false;      // підсвітка правильних позицій
+
+    // Ініціалізація DOM-клітинок
+    function createCells() {
+      board.style.setProperty('--grid', GRID);
+      board.innerHTML = '';
+      for (let i = 0; i < CELLS; i++) {
+        const cell = document.createElement('button');
+        cell.className = 'cell';
+        cell.setAttribute('data-index', i); // позиція на дошці
+        // Вираховуємо фон для правильного індексу, а потім у відображенні беремо pieceId з order
+        const row = Math.floor(i / GRID);
+        const col = i % GRID;
+        const x = (col / (GRID - 1)) * 100;
+        const y = (row / (GRID - 1)) * 100;
+        // Фон ми виставлятимемо динамічно з pieceId, а не i. Тому тут базові стилі залишаються.
+        board.appendChild(cell);
+      }
+    }
+
+    // Заповнення order і відмальовка
+    function setup(shuffle = true) {
+      order = Array.from({ length: CELLS }, (_, i) => i);
+      if (shuffle) {
+        do { order = shuffleArray(order); } while (isSolved(order));
+      }
+      selected = null; startedAt = null; elapsed = 0; stopTimer(); updateTimer(0);
+      hintMode = false;
+      render();
+      stateEl.textContent = 'Готовність';
+    }
+
+    function render() {
+      const sizePx = getComputedStyle(document.documentElement).getPropertyValue('--size').trim();
+      const size = parseFloat(sizePx);
+      const pieceW = size / GRID; // для розрахунків не потрібен прямо, але хай буде
+
+      for (let pos = 0; pos < CELLS; pos++) {
+        const cell = board.children[pos];
+        const pieceId = order[pos]; // який шматок лежить у позиції pos
+        const srcRow = Math.floor(pieceId / GRID);
+        const srcCol = pieceId % GRID;
+        const bpX = (-srcCol * (100 / (GRID - 1)));
+        const bpY = (-srcRow * (100 / (GRID - 1)));
+        cell.style.backgroundPosition = `${bpX}% ${bpY}%`;
+        cell.classList.toggle('selected', selected === pos);
+        const correct = pieceId === pos;
+        cell.classList.toggle('correct', hintMode && correct);
+      }
+    }
+
+    function shuffleArray(a) {
+      const arr = [...a];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function isSolved(arr) {
+      for (let i = 0; i < arr.length; i++) if (arr[i] !== i) return false; return true;
+    }
+
+    function handleCellClick(e) {
+      const cell = e.target.closest('.cell');
+      if (!cell) return;
+      const pos = parseInt(cell.getAttribute('data-index'), 10);
+      if (selected === null) {
+        selected = pos; render(); return;
+      }
+      if (selected === pos) { selected = null; render(); return; }
+      // Перша дія - старт таймера
+      if (!startedAt) startTimer();
+      // Своп
+      [order[selected], order[pos]] = [order[pos], order[selected]];
+      selected = null;
+      render();
+      // Перевірка фінішу
+      if (isSolved(order)) finish();
+    }
+
+    // Таймер
+    function startTimer() {
+      startedAt = performance.now();
+      timerId = setInterval(() => {
+        const now = performance.now();
+        elapsed = now - startedAt;
+        updateTimer(elapsed);
+      }, 30);
+      stateEl.textContent = 'У процесі';
+    }
+    function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
+    function updateTimer(ms) {
+      const total = Math.floor(ms / 10);
+      const centi = String(total % 100).padStart(2, '0');
+      const sec = Math.floor(total / 100);
+      const s = String(sec % 60).padStart(2, '0');
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      timerEl.textContent = `${m}:${s}.${centi}`;
+    }
+
+    function finish() {
+      stopTimer();
+      // Зафіксувати точний час фінішу, якщо було мінімум 1 крок
+      if (startedAt) updateTimer(elapsed);
+      stateEl.textContent = 'Зібрано';
+      flash(stateEl, 'success');
+    }
+
+    function flash(el, cls) {
+      el.classList.add(cls);
+      setTimeout(() => el.classList.remove(cls), 1200);
+    }
+
+    // Кнопки
+    shuffleBtn.addEventListener('click', () => setup(true));
+    resetBtn.addEventListener('click', () => { order = Array.from({ length: CELLS }, (_, i) => i); selected = null; stopTimer(); startedAt = null; elapsed = 0; updateTimer(0); stateEl.textContent = 'Готовність'; render(); });
+    hintBtn.addEventListener('click', () => { hintMode = !hintMode; render(); hintBtn.textContent = hintMode ? 'Сховати підсвітку' : 'Підсвітити правильні'; });
+
+    // Події клітинок (делегування)
+    board.addEventListener('click', handleCellClick);
+
+    // Старт
+    createCells();
+    setup(true);
+  </script>
+</body>
+</html>
